@@ -1,0 +1,9 @@
+flask
+gunicorn
+requests
+opencv-python
+ultralytics>=8.4
+pandas
+openpyxl
+pyserial
+pynmea2

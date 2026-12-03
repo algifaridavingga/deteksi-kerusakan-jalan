@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Deteksi Kerusakan Jalan</title>
+    <script src="{{ url_for('static', filename='vendor/tailwind-3.4.17.js') }}"></script>
+    <script>
+        // Palet natural: netral hangat, hijau sage, kuning madu, terakota
+        tailwind.config = { theme: { extend: { colors: {
+            slate:   { 50:'#f7f5f0', 100:'#efebe3', 200:'#e4ded2', 300:'#d2cabb', 400:'#a39b8b', 500:'#7b7466', 600:'#5e584c', 700:'#48433a', 800:'#34312a', 900:'#25231e' },
+            emerald: { 50:'#eef3ea', 100:'#dde8d5', 200:'#c3d6b6', 300:'#a2bf90', 400:'#82a56f', 500:'#6a8f57', 600:'#557745', 700:'#456139', 800:'#384e2f', 900:'#2e4027' },
+            amber:   { 50:'#fbf5e8', 100:'#f5e8c8', 200:'#ecd59c', 300:'#e1bd6c', 400:'#d6a84a', 500:'#c99334', 600:'#a9772a', 700:'#875c24', 800:'#6c4a22', 900:'#583d1f' },
+            rose:    { 50:'#fbefeb', 100:'#f6dcd3', 200:'#ecbfb0', 300:'#df9a84', 400:'#d07a60', 500:'#bf5f45', 600:'#a54b35', 700:'#863d2d', 800:'#6d3428', 900:'#5a2d24' },
+        } } } };
+    </script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}" />
+    <script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; }
+        body { font-family: 'Plus Jakarta Sans', sans-serif; }
+        code, .mono { font-family: 'IBM Plex Mono', monospace; }
+
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #d2cabb; border-radius: 99px; }
+
+        .leaflet-container { background: #f7f5f0 !important; font-family: 'Plus Jakarta Sans', sans-serif; }
+        /* Lembutkan warna peta agar serasi dengan tema */
+        .leaflet-tile-pane { filter: saturate(0.7) sepia(0.12) brightness(1.02); }
+
+        /* Kartu statistik */
+        .stat-card {
+            background: #fffdf9;
+            border: 1px solid #e9e3d7;
+            border-radius: 20px;
+            padding: 18px 20px;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            box-shadow: 0 1px 2px rgba(60,50,30,0.04);
+            transition: box-shadow 0.2s, transform 0.2s;
+        }
+        .stat-card:hover { box-shadow: 0 8px 24px rgba(60,50,30,0.07); transform: translateY(-1px); }
+        .stat-icon {
+            width: 42px; height: 42px;
+            border-radius: 14px;
+            display: none; align-items: center; justify-content: center;
+            flex-shrink: 0;
+        }
+        @media (min-width: 1280px) { .stat-icon { display: flex; } }
+        .stat-card .sidebar-label { white-space: nowrap; }
+
+        /* Notifikasi */
+        #toast-container {
+            position: fixed;
+            top: 76px;
+            right: 20px;
+            z-index: 9999;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            pointer-events: none;
+        }
+        .toast {
+            background: #fffdf9;
+            border: 1px solid #e9e3d7;
+            border-left: 4px solid #c99334;
+            border-radius: 14px;
+            padding: 12px 16px;
+            font-size: 13px;
+            color: #48433a;
+            box-shadow: 0 10px 28px rgba(60,50,30,0.12);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 280px;
+            animation: slideIn 0.3s ease, fadeOut 0.4s ease 2.8s forwards;
+            pointer-events: auto;
+        }
+        @keyframes slideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+        @keyframes fadeOut {
+            from { opacity: 1; }
+            to { opacity: 0; transform: translateX(20px); }
+        }
+
+        /* Baris tabel */
+        .log-row { cursor: pointer; transition: background 0.15s; }
+        .log-row:hover { background: #f9f7f2; }
+        .log-row.selected { background: #eef3ea; box-shadow: inset 3px 0 0 #6a8f57; }
+
+        /* Badge keparahan */
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            font-size: 11px;
+            font-weight: 600;
+            padding: 2px 8px;
+            border-radius: 99px;
+            white-space: nowrap;
+        }
+        .badge::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+        .badge-tinggi { background: #f6dcd3; color: #a54b35; }
+        .badge-sedang { background: #f5e8c8; color: #875c24; }
+        .badge-rendah { background: #e1ebf2; color: #456f8f; }
+        .badge-ok     { background: #dde8d5; color: #456139; }
+        .badge-ok::before { display: none; }
+
+        /* Indikator live */
+        .pulse-dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: #6a8f57;
+            position: relative;
+        }
+        .pulse-dot::after {
+            content: '';
+            position: absolute;
+            inset: -3px;
+            border-radius: 50%;
+            background: #6a8f57;
+            opacity: 0.4;
+            animation: pulse 1.5s infinite;
+        }
+        @keyframes pulse { 0%,100%{transform:scale(1);opacity:.4} 50%{transform:scale(1.6);opacity:0} }
+
+        /* Tombol filter jenis (chip) */
+        .chip {
+            padding: 5px 12px;
+            border-radius: 99px;
+            font-size: 12px;
+            font-weight: 500;
+            border: 1px solid #e4ded2;
+            background: #fffdf9;
+            color: #5e584c;
+            cursor: pointer;
+            transition: all 0.15s;
+            white-space: nowrap;
+        }
+        .chip:hover { border-color: #a2bf90; color: #34312a; }
+        .chip.active { background: #557745; border-color: #557745; color: #fff; }
+        .chip .count { opacity: 0.6; margin-left: 4px; font-family: 'IBM Plex Mono', monospace; font-size: 11px; }
+
+        /* Pilihan periode (segmented) */
+        .segmented {
+            display: inline-flex;
+            background: #efebe3;
+            border-radius: 99px;
+            padding: 3px;
+            gap: 2px;
+        }
+        .segmented button {
+            padding: 4px 12px;
+            border-radius: 99px;
+            font-size: 12px;
+            font-weight: 500;
+            color: #7b7466;
+            transition: all 0.15s;
+            white-space: nowrap;
+        }
+        .segmented button:hover { color: #34312a; }
+        .segmented button.active { background: #fffdf9; color: #456139; font-weight: 600; box-shadow: 0 1px 3px rgba(60,50,30,0.1); }
+
+        /* Kartu bagian */
+        .section-card {
+            background: #fffdf9;
+            border: 1px solid #e9e3d7;
+            border-radius: 20px;
+            overflow: hidden;
+            box-shadow: 0 1px 2px rgba(60,50,30,0.04);
+        }
+        .section-header {
+            padding: 14px 20px;
+            border-bottom: 1px solid #f0ebe1;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .section-title {
+            font-size: 14px;
+            font-weight: 700;
+            color: #34312a;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        /* Grafik batang */
+        .chart-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; }
+        .chart-track { flex: 1; width: 100%; max-width: 44px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
+        .chart-value { font-size: 11px; font-weight: 600; color: #5e584c; margin-bottom: 4px; font-family: 'IBM Plex Mono', monospace; }
+        .chart-bar {
+            width: 100%;
+            border-radius: 10px 10px 4px 4px;
+            background: linear-gradient(to top, #82a56f, #a2bf90);
+            min-height: 3px;
+            transition: height 0.5s ease;
+        }
+        .chart-bar.empty { background: #e4ded2; }
+        .chart-col.today .chart-bar:not(.empty) { background: linear-gradient(to top, #557745, #6a8f57); }
+        .chart-label { font-size: 11px; color: #a39b8b; white-space: nowrap; }
+        @media (max-width: 639px) { .chart-label { font-size: 9.5px; } }
+        .chart-col.today .chart-label { color: #34312a; font-weight: 600; }
+
+        /* Bar confidence */
+        .conf-bar { height: 4px; background: #e4ded2; border-radius: 99px; overflow: hidden; }
+        .conf-fill { height: 100%; border-radius: 99px; transition: width 0.3s; }
+        .conf-fill { background: #82a56f; }
+
+        #img-placeholder {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            gap: 8px;
+            color: #a39b8b;
+        }
+
+        .sidebar-label {
+            font-size: 11px;
+            font-weight: 500;
+            color: #a39b8b;
+            margin-bottom: 2px;
+        }
+
+        .map-legend { display: flex; gap: 12px; font-size: 11px; color: #7b7466; }
+        .map-legend span { display: inline-flex; align-items: center; gap: 5px; }
+        .map-legend i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; border: 2px solid #fff; box-shadow: 0 0 0 1px #e4ded2; }
+
+        .btn {
+            display: inline-flex; align-items: center; gap: 8px;
+            font-size: 12px; font-weight: 600;
+            padding: 7px 14px; border-radius: 99px;
+            transition: all 0.15s; white-space: nowrap;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+<div id="toast-container"></div>
+
+<!-- Header -->
+<header class="sticky top-0 z-[1000] bg-white/90 backdrop-blur border-b border-slate-200 px-4 sm:px-6">
+    <div class="max-w-[1600px] mx-auto flex items-center justify-between gap-4 h-16">
+        <div class="flex items-center gap-3 min-w-0">
+            <div class="bg-emerald-600 rounded-2xl w-10 h-10 flex items-center justify-center text-white shrink-0 shadow-sm">
+                <i class="fa-solid fa-road"></i>
+            </div>
+            <div class="min-w-0">
+                <div class="font-bold text-slate-900 text-[14px] sm:text-[15px] leading-tight sm:truncate"><span class="sm:hidden">Deteksi Jalan</span><span class="hidden sm:inline">Sistem Deteksi Kerusakan Jalan</span></div>
+                <div class="text-xs text-slate-400 leading-tight truncate hidden sm:block">Pemantauan otomatis berbasis YOLO26-seg</div>
+            </div>
+        </div>
+
+        <div class="hidden md:flex items-center gap-3">
+            <div id="mode-badge" class="flex items-center gap-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full whitespace-nowrap">
+                <div class="pulse-dot"></div>
+                Pemantauan Langsung
+            </div>
+            <div class="text-xs text-slate-500 hidden xl:block whitespace-nowrap" id="latest-conf">Menunggu data...</div>
+        </div>
+
+        <div class="flex items-center gap-2">
+            <a href="/download-excel" class="btn bg-emerald-600 hover:bg-emerald-700 text-white" title="Unduh laporan Excel">
+                <i class="fa-solid fa-file-excel"></i><span class="hidden sm:inline">Unduh Excel</span>
+            </a>
+            <button onclick="exportToCSV()" class="btn border border-slate-200 text-slate-600 hover:bg-slate-50" title="Ekspor CSV">
+                <i class="fa-solid fa-file-csv"></i><span class="hidden xl:inline">CSV</span>
+            </button>
+            <button id="audio-toggle" onclick="toggleAudio()" class="btn border border-slate-200 text-slate-600 hover:bg-slate-50" title="Suara notifikasi">
+                <i id="audio-icon" class="fa-solid fa-volume-high text-emerald-500"></i>
+            </button>
+            <div class="h-8 w-px bg-slate-200 mx-1 hidden lg:block"></div>
+            <div class="hidden lg:flex items-center gap-2">
+                <div class="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 text-xs font-bold uppercase">{{ username[:1] }}</div>
+                <div class="text-xs font-semibold text-slate-700">{{ username }}</div>
+            </div>
+            <a href="/logout" class="btn text-rose-600 hover:bg-rose-50" title="Keluar">
+                <i class="fa-solid fa-right-from-bracket"></i><span class="hidden sm:inline">Keluar</span>
+            </a>
+        </div>
+    </div>
+</header>
+
+<main class="flex-1 px-4 sm:px-6 py-5 max-w-[1600px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+    <!-- KOLOM KIRI -->
+    <div class="lg:col-span-8 flex flex-col gap-5 min-w-0">
+
+        <!-- Kartu statistik -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div class="stat-card">
+                <div class="stat-icon bg-emerald-50 text-emerald-600"><i class="fa-solid fa-road-barrier"></i></div>
+                <div>
+                    <div class="sidebar-label">Total Temuan</div>
+                    <div id="total-detections" class="text-2xl font-bold text-slate-900 leading-tight">0</div>
+                    <div class="text-[11px] text-rose-500 font-medium"><span id="total-tinggi">0</span> keparahan tinggi</div>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon bg-amber-50 text-amber-500"><i class="fa-solid fa-calendar-day"></i></div>
+                <div>
+                    <div class="sidebar-label">Hari Ini</div>
+                    <div id="hari-ini" class="text-2xl font-bold text-slate-900 leading-tight">0</div>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon bg-[#e1ebf2] text-[#5b86a6]"><i class="fa-solid fa-calendar-week"></i></div>
+                <div>
+                    <div class="sidebar-label">7 Hari Terakhir</div>
+                    <div id="minggu-ini" class="text-2xl font-bold text-slate-900 leading-tight">0</div>
+                </div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-icon bg-rose-50 text-rose-400"><i class="fa-solid fa-calendar-days"></i></div>
+                <div>
+                    <div class="sidebar-label">30 Hari Terakhir</div>
+                    <div id="bulan-ini" class="text-2xl font-bold text-slate-900 leading-tight">0</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Grafik -->
+        <div class="section-card">
+            <div class="section-header">
+                <div class="section-title">
+                    <i class="fa-solid fa-chart-column text-emerald-600"></i>
+                    Deteksi 7 Hari Terakhir
+                </div>
+                <span class="text-xs text-slate-400 hidden sm:inline">Jumlah temuan per hari</span>
+            </div>
+            <div class="px-5 pt-4 pb-4">
+                <div id="chart-container" class="flex items-stretch gap-1.5 sm:gap-3 h-40">
+                    <div class="m-auto text-xs text-slate-400 italic">Memuat data grafik...</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tabel riwayat -->
+        <div class="section-card flex flex-col">
+            <div class="section-header flex-wrap gap-3">
+                <div class="section-title">
+                    <i class="fa-solid fa-list-ul text-emerald-600"></i>
+                    Riwayat Deteksi
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <div class="segmented" id="period-filters">
+                        <button data-period="today" onclick="setPeriod('today')">Hari Ini</button>
+                        <button data-period="week" onclick="setPeriod('week')">7 Hari</button>
+                        <button data-period="month" onclick="setPeriod('month')">30 Hari</button>
+                        <button data-period="all" onclick="setPeriod('all')" class="active">Semua</button>
+                    </div>
+                    <button id="btn-resume-live" onclick="resumeLiveMode()" class="hidden btn bg-emerald-600 hover:bg-emerald-700 text-white !py-1.5">
+                        <i class="fa-solid fa-circle-play"></i> Kembali ke Live
+                    </button>
+                </div>
+            </div>
+            <div id="jenis-filters" class="px-5 py-3 flex flex-wrap gap-2 border-b border-slate-100"></div>
+
+            <div class="overflow-auto" style="min-height:320px; max-height:560px;">
+                <table class="w-full text-left text-sm border-collapse">
+                    <thead class="sticky top-0 bg-slate-50 border-b border-slate-200 z-10">
+                        <tr class="text-xs font-semibold text-slate-500">
+                            <th class="px-4 py-3">Waktu</th>
+                            <th class="px-4 py-3">Jenis Kerusakan</th>
+                            <th class="px-4 py-3">Keparahan</th>
+                            <th class="px-4 py-3">Confidence</th>
+                            <th class="px-4 py-3 hidden xl:table-cell">Koordinat</th>
+                            <th class="px-4 py-3 text-center">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="table-body" class="text-sm">
+                        <tr>
+                            <td colspan="6" class="px-5 py-12 text-center text-slate-400 text-sm">
+                                <i class="fa-solid fa-satellite-dish text-2xl block mb-2 text-slate-300"></i>
+                                Menunggu data deteksi...
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+            <div class="px-5 py-2.5 border-t border-slate-100 bg-slate-50 text-xs text-slate-500">
+                Menampilkan <span id="shown-count">0</span> dari <span id="row-count">0</span> temuan (maks. 50 terbaru)
+            </div>
+        </div>
+    </div>
+
+    <!-- KOLOM KANAN -->
+    <div class="lg:col-span-4 flex flex-col gap-5 min-w-0">
+
+        <!-- Bukti visual -->
+        <div class="section-card">
+            <div class="section-header">
+                <div class="section-title">
+                    <i class="fa-solid fa-camera text-emerald-600"></i>
+                    Bukti Visual
+                </div>
+                <div id="new-data-counter" class="hidden bg-rose-500 text-white font-bold text-xs px-2 py-0.5 rounded-full" title="Temuan baru saat melihat arsip">+0</div>
+            </div>
+            <div class="relative bg-slate-900" style="height:250px;">
+                <div id="img-placeholder" class="bg-slate-100">
+                    <i class="fa-regular fa-image text-4xl"></i>
+                    <span class="text-sm">Belum ada tangkapan gambar</span>
+                </div>
+                <img id="latest-img" src="" alt="Tangkapan hasil deteksi" class="w-full h-full object-contain hidden absolute inset-0 cursor-zoom-in" onclick="openImage()">
+                <div id="image-badge" class="absolute bottom-3 left-3 bg-slate-900/80 text-white text-xs px-2.5 py-1 rounded-md mono hidden">
+                    <i class="fa-solid fa-location-dot text-amber-400 mr-1"></i><span id="badge-coordinates"></span>
+                </div>
+            </div>
+            <div id="evidence-detail" class="px-5 py-3 border-t border-slate-100 hidden">
+                <div class="grid grid-cols-3 gap-3">
+                    <div>
+                        <div class="sidebar-label">Jenis</div>
+                        <div id="ev-jenis" class="text-sm font-bold text-slate-800">—</div>
+                    </div>
+                    <div>
+                        <div class="sidebar-label">Confidence</div>
+                        <div id="ev-conf" class="text-sm font-bold mono">—</div>
+                    </div>
+                    <div>
+                        <div class="sidebar-label">Waktu</div>
+                        <div id="ev-time" class="text-xs mono text-slate-600">—</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Peta -->
+        <div class="section-card flex flex-col">
+            <div class="section-header flex-wrap gap-2">
+                <div class="section-title">
+                    <i class="fa-solid fa-map-location-dot text-emerald-600"></i>
+                    Peta Sebaran Kerusakan
+                </div>
+                <div class="map-legend">
+                    <span><i style="background:#bf5f45"></i>Tinggi</span>
+                    <span><i style="background:#c99334"></i>Sedang</span>
+                    <span><i style="background:#5b86a6"></i>Rendah</span>
+                    <span class="mono" id="map-count">0 titik</span>
+                </div>
+            </div>
+            <div id="map" style="height:360px;"></div>
+        </div>
+
+        <!-- Informasi model -->
+        <div class="section-card">
+            <div class="section-header">
+                <div class="section-title">
+                    <i class="fa-solid fa-microchip text-emerald-600"></i>
+                    Informasi Model
+                </div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs border-collapse">
+                    <thead class="bg-slate-50 border-b border-slate-200 text-slate-500 font-semibold">
+                        <tr>
+                            <th class="px-4 py-2.5">Model</th>
+                            <th class="px-4 py-2.5">mAP50</th>
+                            <th class="px-4 py-2.5">Epoch</th>
+                            <th class="px-4 py-2.5">Status</th>
+                        </tr>
+                    </thead>
+                    <tbody id="tabel-training" class="divide-y divide-slate-100 text-slate-600">
+                        <tr><td colspan="4" class="px-4 py-3 text-center text-slate-400 italic">Memuat...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+</main>
+
+<script>
+    let globalData = [];
+    let isLiveMode = true;
+    let selectedIndex = -1;
+    let plottedCount = 0;
+    let isAudioEnabled = true;
+    let activeJenis = 'all';
+    let activePeriod = 'all';
+    let missedDataCount = 0;
+    let hasFittedMap = false;
+
+    const MAX_ROWS = 50;
+    // Tingkat keparahan dihitung di server (lihat config.py)
+    const WARNA_KEPARAHAN = { 'Tinggi': '#bf5f45', 'Sedang': '#c99334', 'Rendah': '#5b86a6' };
+
+    // Nama kelas model (best.pt: Pothole, Crack, Patch) -> nama Indonesia
+    const NAMA_JENIS = {
+        'pothole': 'Lubang',
+        'crack': 'Retak',
+        'patch': 'Tambalan'
+    };
+
+    function esc(s) {
+        return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    function namaJenis(jenis) {
+        const key = String(jenis || '').toLowerCase().trim();
+        if (NAMA_JENIS[key]) return NAMA_JENIS[key];
+        const s = String(jenis || '—').replace(/_/g, ' ');
+        return s.charAt(0).toUpperCase() + s.slice(1);
+    }
+
+    function keparahan(item) { return WARNA_KEPARAHAN[item.keparahan] ? item.keparahan : 'Sedang'; }
+    function warnaKeparahan(item) { return WARNA_KEPARAHAN[keparahan(item)]; }
+
+    // Waktu dari server berformat "dd-mm-YYYY HH:MM"
+    function parseWaktu(item) {
+        const w = item.waktu || item.timestamp;
+        if (!w) return null;
+        const m = /^(\d{2})-(\d{2})-(\d{4}) (\d{2}):(\d{2})/.exec(w);
+        if (m) return new Date(+m[3], +m[2] - 1, +m[1], +m[4], +m[5]);
+        const d = new Date(w);
+        return isNaN(d) ? null : d;
+    }
+
+    function formatWaktu(item) {
+        const d = parseWaktu(item);
+        if (!d) return item.waktu || '—';
+        return d.toLocaleString('id-ID', { day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit' });
+    }
+
+    function masukPeriode(item) {
+        if (activePeriod === 'all') return true;
+        const d = parseWaktu(item);
+        if (!d) return false;
+        const now = new Date();
+        if (activePeriod === 'today') return d.toDateString() === now.toDateString();
+        const hari = activePeriod === 'week' ? 7 : 30;
+        return d >= new Date(now.getTime() - hari * 86400000);
+    }
+
+    // Peta
+    const map = L.map('map').setView([-6.200000, 106.816666], 15);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '© OpenStreetMap'
+    }).addTo(map);
+    const markerGroup = L.featureGroup().addTo(map);
+
+    // Notifikasi
+    function showToast(message, item) {
+        const container = document.getElementById('toast-container');
+        const toast = document.createElement('div');
+        const warna = warnaKeparahan(item);
+        toast.className = 'toast';
+        toast.style.borderLeftColor = warna;
+        toast.innerHTML = `
+            <i class="fa-solid fa-triangle-exclamation" style="color:${warna}"></i>
+            <div>
+                <div style="font-weight:600;font-size:12px;">Temuan baru — keparahan ${keparahan(item).toLowerCase()}</div>
+                <div style="font-size:11px;color:#64748b;">${message}</div>
+            </div>
+        `;
+        container.appendChild(toast);
+        setTimeout(() => toast.remove(), 3200);
+    }
+
+    // Suara notifikasi
+    function playRadarBeep() {
+        if (!isAudioEnabled) return;
+        try {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(880, ctx.currentTime);
+            gain.gain.setValueAtTime(0.04, ctx.currentTime);
+            osc.connect(gain); gain.connect(ctx.destination);
+            osc.start(); osc.stop(ctx.currentTime + 0.08);
+        } catch(e) {}
+    }
+
+    function toggleAudio() {
+        isAudioEnabled = !isAudioEnabled;
+        document.getElementById('audio-icon').className = isAudioEnabled
+            ? "fa-solid fa-volume-high text-emerald-500"
+            : "fa-solid fa-volume-xmark text-rose-500";
+    }
+
+    // Sinkronisasi data dari server
+    async function updateDashboard() {
+        try {
+            const response = await fetch('/api/data');
+            if (response.status === 401) { window.location.href = '/login'; return; }
+            // Hanya data dengan koordinat & confidence berupa angka yang ditampilkan
+            const data = (await response.json()).filter(d =>
+                Number.isFinite(d.lat) && Number.isFinite(d.lon) && Number.isFinite(d.confidence));
+            const prevLength = globalData.length;
+            globalData = data;
+
+            document.getElementById('total-detections').innerText = data.length;
+            document.getElementById('total-tinggi').innerText = data.filter(item => keparahan(item) === 'Tinggi').length;
+            document.getElementById('map-count').innerText = data.length + ' titik';
+            if (data.length !== prevLength) renderJenisFilters();
+            renderTable();
+
+            if (data.length === 0) return;
+
+            if (data.length < plottedCount) { markerGroup.clearLayers(); plottedCount = 0; }
+
+            if (data.length > plottedCount) {
+                if (plottedCount > 0) {
+                    playRadarBeep();
+                    const newItem = data[data.length - 1];
+                    const conf = Math.round(newItem.confidence * 100);
+                    showToast(`${esc(namaJenis(newItem.jenis))} — ${conf}% @ ${newItem.lat.toFixed(4)}, ${newItem.lon.toFixed(4)}`, newItem);
+
+                    if (!isLiveMode) {
+                        missedDataCount += (data.length - plottedCount);
+                        const badge = document.getElementById('new-data-counter');
+                        badge.innerText = `+${missedDataCount}`;
+                        badge.classList.remove('hidden');
+                    }
+                }
+
+                for (let i = plottedCount; i < data.length; i++) {
+                    const item = data[i];
+                    const conf = Math.round(item.confidence * 100);
+                    const color = warnaKeparahan(item);
+                    const icon = L.divIcon({
+                        html: `<div style="width:14px;height:14px;border-radius:50%;background:${color};border:2px solid white;box-shadow:0 0 6px ${color}88;"></div>`,
+                        className: '', iconSize: [14,14], iconAnchor: [7,7]
+                    });
+                    const marker = L.marker([item.lat, item.lon], { icon }).addTo(markerGroup);
+                    const gmapsUrl = `https://www.google.com/maps?q=${item.lat},${item.lon}`;
+                    marker.bindPopup(`
+                        <div style="font-size:13px;min-width:150px;">
+                            <strong style="color:${color};">${esc(namaJenis(item.jenis))}</strong><br>
+                            Confidence: <strong>${conf}%</strong><br>
+                            <small style="color:#64748b;">${esc(formatWaktu(item))}</small><br>
+                            <a href="${gmapsUrl}" target="_blank" style="display:inline-block;margin-top:6px;background:#557745;color:#fff;font-size:11px;padding:3px 10px;border-radius:99px;text-decoration:none;">
+                                <i class="fa-solid fa-location-dot"></i> Google Maps
+                            </a>
+                        </div>
+                    `);
+                    marker.on('click', () => viewHistory(i, false));
+                }
+                plottedCount = data.length;
+
+                // Saat pertama dibuka, tampilkan semua titik di peta
+                if (!hasFittedMap && markerGroup.getLayers().length) {
+                    map.fitBounds(markerGroup.getBounds(), { padding: [30, 30], maxZoom: 17 });
+                    hasFittedMap = true;
+                }
+            }
+
+            if (isLiveMode) {
+                const latest = data[data.length - 1];
+                renderVisuals(latest);
+                const conf = Math.round(latest.confidence * 100);
+                document.getElementById('latest-conf').innerText = `Terakhir: ${namaJenis(latest.jenis)} — ${conf}%`;
+                if (data.length !== prevLength && prevLength > 0) map.panTo([latest.lat, latest.lon]);
+            }
+        } catch(err) { console.error("Sync Error:", err); }
+    }
+
+    function renderVisuals(item) {
+        if (!item) return;
+        const placeholder = document.getElementById('img-placeholder');
+        const imgEl = document.getElementById('latest-img');
+
+        if (item.image) {
+            placeholder.style.display = 'none';
+            const src = /^(\/|http|data:)/.test(item.image)
+                ? item.image
+                : 'data:image/jpeg;base64,' + item.image;
+            if (imgEl.getAttribute('src') !== src) imgEl.src = src;
+            imgEl.classList.remove('hidden');
+        }
+
+        document.getElementById('badge-coordinates').innerText = `${item.lat.toFixed(5)}, ${item.lon.toFixed(5)}`;
+        document.getElementById('image-badge').classList.remove('hidden');
+
+        document.getElementById('evidence-detail').classList.remove('hidden');
+        const jenisEl = document.getElementById('ev-jenis');
+        jenisEl.innerText = namaJenis(item.jenis);
+        jenisEl.className = 'text-sm font-bold';
+        jenisEl.style.color = warnaKeparahan(item);
+        document.getElementById('ev-conf').innerText = Math.round((item.confidence || 0) * 100) + '%';
+        document.getElementById('ev-time').innerText = formatWaktu(item);
+    }
+
+    function openImage() {
+        const src = document.getElementById('latest-img').src;
+        if (!src) return;
+        const w = window.open('');
+        if (w) w.document.write(`<title>Bukti Visual</title><body style="margin:0;background:#0f172a;display:flex;align-items:center;justify-content:center;min-height:100vh"><img src="${src}" style="max-width:100%;max-height:100vh"></body>`);
+    }
+
+    // Filter jenis dibuat otomatis dari kelas yang ada di data
+    function renderJenisFilters() {
+        const counts = {};
+        globalData.forEach(item => {
+            const key = String(item.jenis || '').toLowerCase();
+            counts[key] = (counts[key] || 0) + 1;
+        });
+        if (activeJenis !== 'all' && !counts[activeJenis]) activeJenis = 'all';
+
+        const keys = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+        // Nilai jenis disimpan di data-jenis (bukan disisipkan ke kode onclick) agar aman
+        let html = `<button class="chip ${activeJenis === 'all' ? 'active' : ''}" data-jenis="all" onclick="setJenis(this.dataset.jenis)">Semua<span class="count">${globalData.length}</span></button>`;
+        keys.forEach(k => {
+            html += `<button class="chip ${activeJenis === k ? 'active' : ''}" data-jenis="${esc(k)}" onclick="setJenis(this.dataset.jenis)">${esc(namaJenis(k))}<span class="count">${counts[k]}</span></button>`;
+        });
+        document.getElementById('jenis-filters').innerHTML = html;
+    }
+
+    function setJenis(jenis) {
+        activeJenis = jenis;
+        renderJenisFilters();
+        renderTable();
+    }
+
+    function setPeriod(period) {
+        activePeriod = period;
+        document.querySelectorAll('#period-filters button').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.period === period);
+        });
+        renderTable();
+    }
+
+    function renderTable() {
+        let html = '';
+        let shown = 0;
+        let matched = 0;
+        for (let i = globalData.length - 1; i >= 0; i--) {
+            const item = globalData[i];
+            if (activeJenis !== 'all' && String(item.jenis || '').toLowerCase() !== activeJenis) continue;
+            if (!masukPeriode(item)) continue;
+            matched++;
+            if (shown >= MAX_ROWS) continue;
+            shown++;
+
+            const conf = Math.round(item.confidence * 100);
+            const tingkat = keparahan(item);
+            const isSelected = (!isLiveMode && selectedIndex === i);
+            const badge = `<span class="badge badge-${tingkat.toLowerCase()}">${tingkat}</span>`
+                + (item.luas_persen != null
+                    ? `<div class="text-[11px] text-slate-400 mt-1 whitespace-nowrap" title="Luas mask segmentasi / luas bounding box (% frame)">mask ${item.luas_persen}%`
+                      + (item.luas_kotak_persen != null ? ` · kotak ${item.luas_kotak_persen}%` : '') + `</div>`
+                    : '');
+            const gmapsUrl = `https://www.google.com/maps?q=${item.lat},${item.lon}`;
+
+            html += `
+            <tr class="log-row ${isSelected ? 'selected' : ''} border-b border-slate-100" onclick="viewHistory(${i})">
+                <td class="px-4 py-3 text-xs text-slate-500 whitespace-nowrap">${esc(formatWaktu(item))}</td>
+                <td class="px-4 py-3">
+                    <div class="font-semibold text-slate-800">${esc(namaJenis(item.jenis))}</div>
+                    <div class="text-[11px] text-slate-400 mono">${esc(item.jenis)}</div>
+                </td>
+                <td class="px-4 py-3">${badge}</td>
+                <td class="px-4 py-3">
+                    <div class="flex items-center gap-2">
+                        <span class="mono text-xs font-semibold w-8">${conf}%</span>
+                        <div class="conf-bar w-14 hidden sm:block">
+                            <div class="conf-fill" style="width:${conf}%"></div>
+                        </div>
+                    </div>
+                </td>
+                <td class="px-4 py-3 mono text-xs text-slate-500 hidden xl:table-cell whitespace-nowrap">${item.lat.toFixed(5)}, ${item.lon.toFixed(5)}</td>
+                <td class="px-4 py-3 text-center" onclick="event.stopPropagation()">
+                    <div class="flex items-center justify-center gap-1.5">
+                        <button onclick="copyToClipboard(${item.lat},${item.lon},this)" title="Salin koordinat"
+                            class="w-7 h-7 flex items-center justify-center rounded-md border border-slate-200 hover:bg-slate-100 transition-all text-slate-500">
+                            <i class="fa-regular fa-copy text-xs"></i>
+                        </button>
+                        <a href="${gmapsUrl}" target="_blank" title="Buka di Google Maps"
+                            class="w-7 h-7 flex items-center justify-center rounded-md bg-emerald-600 hover:bg-emerald-700 text-white transition-all">
+                            <i class="fa-solid fa-arrow-up-right-from-square text-xs"></i>
+                        </a>
+                    </div>
+                </td>
+            </tr>`;
+        }
+
+        if (shown === 0) {
+            const pesan = globalData.length === 0 ? 'Menunggu data deteksi...' : 'Tidak ada temuan untuk filter ini.';
+            html = `<tr><td colspan="6" class="px-5 py-12 text-center text-slate-400 text-sm">
+                <i class="fa-solid fa-filter-circle-xmark text-2xl block mb-2 text-slate-300"></i>${pesan}</td></tr>`;
+        }
+        document.getElementById('table-body').innerHTML = html;
+        document.getElementById('shown-count').innerText = shown;
+        document.getElementById('row-count').innerText = matched;
+    }
+
+    function viewHistory(index, zoom = true) {
+        isLiveMode = false;
+        selectedIndex = index;
+        document.getElementById('btn-resume-live').classList.remove('hidden');
+
+        const badge = document.getElementById('mode-badge');
+        badge.innerHTML = `<i class="fa-solid fa-folder-open text-xs"></i> Melihat Arsip`;
+        badge.className = "flex items-center gap-2 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-full whitespace-nowrap";
+
+        const item = globalData[index];
+        renderVisuals(item);
+        document.getElementById('latest-conf').innerText = `Arsip: ${namaJenis(item.jenis)} — ${formatWaktu(item)}`;
+        if (zoom) map.setView([item.lat, item.lon], 18);
+        renderTable();
+    }
+
+    function resumeLiveMode() {
+        isLiveMode = true;
+        selectedIndex = -1;
+        missedDataCount = 0;
+        document.getElementById('new-data-counter').classList.add('hidden');
+        document.getElementById('btn-resume-live').classList.add('hidden');
+
+        const badge = document.getElementById('mode-badge');
+        badge.innerHTML = `<div class="pulse-dot"></div> Pemantauan Langsung`;
+        badge.className = "flex items-center gap-2 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full whitespace-nowrap";
+
+        if (globalData.length > 0) map.setView([globalData[globalData.length-1].lat, globalData[globalData.length-1].lon], 16);
+        renderTable();
+    }
+
+    function copyToClipboard(lat, lon, btn) {
+        navigator.clipboard.writeText(`${lat}, ${lon}`).then(() => {
+            const orig = btn.innerHTML;
+            btn.innerHTML = '<i class="fa-solid fa-check text-emerald-500 text-xs"></i>';
+            setTimeout(() => btn.innerHTML = orig, 1500);
+        });
+    }
+
+    function exportToCSV() {
+        if (!globalData.length) { alert("Belum ada data untuk diekspor!"); return; }
+        let csv = "No,Waktu,Jenis Kerusakan,Kelas Model,Keparahan,Luas Segmentasi (% frame),Luas Bounding Box (% frame),Confidence (%),Latitude,Longitude\n";
+        globalData.forEach((item, i) => {
+            csv += `${i+1},${item.waktu || ''},${namaJenis(item.jenis)},${item.jenis},${keparahan(item)},${item.luas_persen ?? ''},${item.luas_kotak_persen ?? ''},${Math.round(item.confidence*100)},${item.lat},${item.lon}\n`;
+        });
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'Laporan_Kerusakan_Jalan.csv';
+        document.body.appendChild(a); a.click(); document.body.removeChild(a);
+        URL.revokeObjectURL(a.href);
+    }
+
+    // Grafik 7 hari
+    function renderChart(data) {
+        const container = document.getElementById('chart-container');
+        if (!data || data.length === 0) {
+            container.innerHTML = '<div class="m-auto text-xs text-slate-400 italic">Tidak ada data grafik.</div>';
+            return;
+        }
+        const max = Math.max(...data.map(d => d.count), 1);
+        container.innerHTML = data.map((d, i) => `
+            <div class="chart-col ${i === data.length - 1 ? 'today' : ''}" title="${d.count} deteksi">
+                <div class="chart-track">
+                    <div class="chart-value">${d.count}</div>
+                    <div class="chart-bar ${d.count === 0 ? 'empty' : ''}" style="height:${(d.count / max) * 100}%"></div>
+                </div>
+                <div class="chart-label">${esc(d.label)}</div>
+            </div>`).join('');
+    }
+
+    async function loadTrainingHistory() {
+        const tbody = document.getElementById('tabel-training');
+        let logs = [];
+        try {
+            const r = await fetch('/api/training');
+            if (r.ok) logs = await r.json();
+        } catch(e) {}
+        if (!logs || !logs.length) {
+            tbody.innerHTML = `<tr><td colspan="4" class="px-4 py-3 text-center text-slate-400 italic">Data model belum tersedia</td></tr>`;
+            return;
+        }
+        tbody.innerHTML = logs.map(log => `
+            <tr class="hover:bg-slate-50 transition-all">
+                <td class="px-4 py-2.5 font-semibold text-slate-700">${esc(log.model)}<div class="text-[11px] font-normal text-slate-400">${esc(log.dataset || '')}</div></td>
+                <td class="px-4 py-2.5">
+                    <div class="flex flex-col items-start gap-1">
+                        <span class="badge badge-ok mono" title="mAP50 deteksi (bounding box)">Box ${esc(log.map50_box)}</span>
+                        <span class="badge badge-ok mono" title="mAP50 segmentasi (mask)">Mask ${esc(log.map50_mask)}</span>
+                    </div>
+                </td>
+                <td class="px-4 py-2.5 text-slate-500 mono">${esc(log.epoch)}</td>
+                <td class="px-4 py-2.5 text-emerald-600 font-medium whitespace-nowrap"><i class="fa-solid fa-circle-check mr-1 text-xs"></i>${esc(log.status)}</td>
+            </tr>`).join('');
+    }
+
+    async function loadStatistik() {
+        try {
+            const r = await fetch('/api/statistik');
+            const data = await r.json();
+            document.getElementById('hari-ini').innerText = data.hari_ini;
+            document.getElementById('minggu-ini').innerText = data.minggu_ini;
+            document.getElementById('bulan-ini').innerText = data.bulan_ini;
+            renderChart(data.weekly_chart);
+        } catch(e) { console.error(e); }
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+        updateDashboard();
+        loadTrainingHistory();
+        loadStatistik();
+        setInterval(updateDashboard, 1000);
+        setInterval(loadStatistik, 5000);
+    });
+</script>
+</body>
+</html>

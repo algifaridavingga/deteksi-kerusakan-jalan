@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Masuk - Sistem Deteksi Kerusakan Jalan</title>
+    <script src="{{ url_for('static', filename='vendor/tailwind-3.4.17.js') }}"></script>
+    <script>
+        // Palet natural, sama dengan dashboard
+        tailwind.config = { theme: { extend: { colors: {
+            slate:   { 50:'#f7f5f0', 100:'#efebe3', 200:'#e4ded2', 300:'#d2cabb', 400:'#a39b8b', 500:'#7b7466', 600:'#5e584c', 700:'#48433a', 800:'#34312a', 900:'#25231e' },
+            emerald: { 50:'#eef3ea', 100:'#dde8d5', 200:'#c3d6b6', 300:'#a2bf90', 400:'#82a56f', 500:'#6a8f57', 600:'#557745', 700:'#456139', 800:'#384e2f', 900:'#2e4027' },
+            rose:    { 50:'#fbefeb', 100:'#f6dcd3', 200:'#ecbfb0', 300:'#df9a84', 400:'#d07a60', 500:'#bf5f45', 600:'#a54b35', 700:'#863d2d', 800:'#6d3428', 900:'#5a2d24' },
+        } } } };
+    </script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Plus Jakarta Sans', sans-serif; }
+        .bg-road {
+            background-color: #f4f1ea;
+            background-image:
+                radial-gradient(circle at 15% 20%, rgba(162,191,144,0.35), transparent 45%),
+                radial-gradient(circle at 85% 85%, rgba(225,189,108,0.25), transparent 45%);
+        }
+    </style>
+</head>
+<body class="bg-road flex items-center justify-center min-h-screen px-4 text-slate-800">
+
+    <div class="w-full max-w-sm">
+        <div class="text-center mb-6">
+            <div class="inline-flex bg-emerald-600 text-white w-12 h-12 rounded-2xl items-center justify-center shadow-lg shadow-emerald-600/25 mb-4">
+                <i class="fa-solid fa-road text-xl"></i>
+            </div>
+            <h1 class="text-xl font-bold text-slate-900">Sistem Deteksi Kerusakan Jalan</h1>
+            <p class="text-sm text-slate-500 mt-1">Masuk untuk membuka dashboard pemantauan</p>
+        </div>
+
+        <div class="bg-[#fffdf9] border border-slate-200 p-7 rounded-3xl shadow-sm">
+            {% if error %}
+            <div class="bg-rose-50 border border-rose-200 text-rose-600 text-sm p-3 rounded-lg mb-5 flex items-center gap-2">
+                <i class="fa-solid fa-circle-exclamation"></i> {{ error }}
+            </div>
+            {% endif %}
+
+            <form method="POST" action="/login" class="flex flex-col gap-4">
+                <div>
+                    <label for="username" class="block text-sm font-medium text-slate-700 mb-1.5">Username</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-user absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                        <input id="username" type="text" name="username" required autocomplete="username" autofocus
+                            class="w-full bg-white border border-slate-300 text-sm rounded-xl pl-10 pr-4 py-2.5 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all">
+                    </div>
+                </div>
+
+                <div>
+                    <label for="password" class="block text-sm font-medium text-slate-700 mb-1.5">Password</label>
+                    <div class="relative">
+                        <i class="fa-solid fa-lock absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                        <input id="password" type="password" name="password" required autocomplete="current-password"
+                            class="w-full bg-white border border-slate-300 text-sm rounded-xl pl-10 pr-11 py-2.5 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 transition-all">
+                        <button type="button" onclick="togglePassword()" class="absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 text-slate-400 hover:text-slate-600" title="Tampilkan password">
+                            <i id="eye-icon" class="fa-regular fa-eye text-sm"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <button type="submit" class="mt-2 w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-full transition-all flex justify-center items-center gap-2">
+                    <i class="fa-solid fa-right-to-bracket"></i> Masuk
+                </button>
+            </form>
+        </div>
+
+        <p class="text-center text-slate-400 text-xs mt-6">
+            Hanya petugas berwenang yang dapat mengakses sistem ini.
+        </p>
+    </div>
+
+    <script>
+        function togglePassword() {
+            const input = document.getElementById('password');
+            const icon = document.getElementById('eye-icon');
+            const show = input.type === 'password';
+            input.type = show ? 'text' : 'password';
+            icon.className = show ? 'fa-regular fa-eye-slash text-sm' : 'fa-regular fa-eye text-sm';
+        }
+    </script>
+</body>
+</html>

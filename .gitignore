@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.venv/
+output/
+hasil_uji/
+_arsip/
+videos/*
+!videos/README.md
+.env
